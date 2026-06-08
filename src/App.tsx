@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import * as htmlToImage from 'html-to-image';
 import { jsPDF } from 'jspdf';
+import * as XLSX from 'xlsx';
 import { 
   User, 
   Settings as SettingsIcon, 
@@ -42,6 +43,7 @@ export default function App() {
   const [downloadingPNG, setDownloadingPNG] = useState(false);
   const [newProdi, setNewProdi] = useState('');
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'success' | 'error'>('idle');
+  const [excelStudents, setExcelStudents] = useState<StudentData[]>([]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const adminLogoInputRef = useRef<HTMLInputElement>(null);
@@ -50,6 +52,7 @@ export default function App() {
   const backCardRef = useRef<HTMLDivElement>(null);
   const hiddenCardRef = useRef<HTMLDivElement>(null);
   const hiddenBackCardRef = useRef<HTMLDivElement>(null);
+  const excelInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     fetchData();
@@ -150,6 +153,54 @@ export default function App() {
       };
       reader.readAsDataURL(file);
     }
+  };
+
+  const handleDownloadExcelTemplate = () => {
+    const templateData = [
+      {
+        Nama: 'John Doe',
+        NIM: '1234567890',
+        Prodi: 'Teknik Informatika',
+        Alamat: 'Jl. Contoh Alamat No. 123, Kota'
+      }
+    ];
+    const ws = XLSX.utils.json_to_sheet(templateData);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Template');
+    XLSX.writeFile(wb, 'Template_Data_Mahasiswa.xlsx');
+  };
+
+  const handleExcelUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      try {
+        const bstr = evt.target?.result;
+        const wb = XLSX.read(bstr, { type: 'binary' });
+        const wsname = wb.SheetNames[0];
+        const ws = wb.Sheets[wsname];
+        const data = XLSX.utils.sheet_to_json(ws);
+        
+        const mappedStudents: StudentData[] = data.map((row: any) => ({
+          name: row.Nama || row.name || row.Name || '',
+          nim: row.NIM || row.nim || row.Nim || '',
+          prodi: row.Prodi || row.prodi || row['Program Studi'] || '',
+          address: row.Alamat || row.alamat || row.Address || '',
+          photo: ''
+        }));
+
+        if (mappedStudents.length > 0) {
+          setExcelStudents(mappedStudents);
+          setStudentData(prev => ({ ...prev, ...mappedStudents[0] }));
+        }
+      } catch (err) {
+        console.error(err);
+        alert('Gagal membaca file Excel. Pastikan formatnya benar.');
+      }
+    };
+    reader.readAsBinaryString(file);
   };
 
   const handleDownloadPDF = async () => {
@@ -286,16 +337,62 @@ export default function App() {
               {/* Form Section */}
               <div className="space-y-6 no-print">
                 <div className="bg-white p-6 rounded-2xl shadow-sm border border-stone-200">
-                  <h2 className="text-lg font-semibold mb-6 flex items-center gap-2">
-                    <User className="text-emerald-600" size={20} />
-                    Data Mahasiswa
-                  </h2>
+                  <div className="flex items-center justify-between mb-6">
+                    <h2 className="text-lg font-semibold flex items-center gap-2">
+                      <User className="text-emerald-600" size={20} />
+                      Data Mahasiswa
+                    </h2>
+                    <div className="flex items-center gap-2">
+                      <button 
+                        onClick={handleDownloadExcelTemplate}
+                        className="px-3 py-1.5 text-xs font-medium text-emerald-700 bg-emerald-50 rounded-lg hover:bg-emerald-100 border border-emerald-200 transition flex items-center gap-1 cursor-pointer"
+                        title="Download Template Excel"
+                      >
+                        <Download size={14} />
+                        Template
+                      </button>
+                      <button 
+                        onClick={() => excelInputRef.current?.click()}
+                        className="px-3 py-1.5 text-xs font-medium text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 transition flex items-center gap-1 cursor-pointer"
+                      >
+                        <Upload size={14} />
+                        Upload Excel
+                      </button>
+                      <input 
+                        type="file" 
+                        ref={excelInputRef} 
+                        className="hidden" 
+                        accept=".xlsx, .xls, .csv" 
+                        onChange={handleExcelUpload} 
+                      />
+                    </div>
+                  </div>
                   
+                  {excelStudents.length > 0 && (
+                    <div className="mb-6 p-4 bg-emerald-50 border border-emerald-100 rounded-xl">
+                      <label className="block text-xs font-bold text-emerald-700 uppercase tracking-wider mb-2">Pilih Data dari Excel ({excelStudents.length} Mahasiswa)</label>
+                      <select 
+                        onChange={e => {
+                          const idx = parseInt(e.target.value);
+                          if (!isNaN(idx) && excelStudents[idx]) {
+                            setStudentData(prev => ({ ...prev, ...excelStudents[idx] }));
+                          }
+                        }}
+                        className="w-full px-4 py-2.5 bg-white border border-emerald-200 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none"
+                      >
+                        {excelStudents.map((s, idx) => (
+                          <option key={idx} value={idx}>{s.name} - {s.nim}</option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
                   <div className="space-y-4">
                     <div>
-                      <label className="block text-xs font-bold text-stone-500 uppercase tracking-wider mb-1">Nama Lengkap</label>
+                      <label className="block text-xs font-bold text-stone-500 uppercase tracking-wider mb-1">Nama Lengkap (Maks 100 karakter)</label>
                       <input 
                         type="text" 
+                        maxLength={100}
                         value={studentData.name}
                         onChange={e => setStudentData(prev => ({ ...prev, name: e.target.value }))}
                         className="w-full px-4 py-2.5 bg-stone-50 border border-stone-200 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition-all outline-none"
@@ -430,7 +527,19 @@ export default function App() {
                             <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '12px', minWidth: 0 }}>
                               <div style={{ margin: 0 }}>
                                 <p style={{ fontSize: '8px', fontWeight: 'bold', textTransform: 'uppercase', letterSpacing: '0.1em', color: '#94a3b8', margin: 0 }}>Nama Lengkap</p>
-                                <p style={{ fontSize: '13px', fontWeight: '800', letterSpacing: '-0.02em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', textTransform: 'uppercase', color: '#0f172a', margin: 0 }}>{studentData.name || 'FULL NAME'}</p>
+                                <p style={{ 
+                                  fontSize: studentData.name.length > 60 ? '9px' : studentData.name.length > 30 ? '11px' : '13px', 
+                                  lineHeight: '1.2',
+                                  fontWeight: '800', 
+                                  letterSpacing: '-0.02em', 
+                                  display: '-webkit-box',
+                                  WebkitLineClamp: 3,
+                                  WebkitBoxOrient: 'vertical',
+                                  overflow: 'hidden',
+                                  textTransform: 'uppercase', 
+                                  color: '#0f172a', 
+                                  margin: 0 
+                                }}>{studentData.name || 'FULL NAME'}</p>
                               </div>
                               
                               <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '8px' }}>
@@ -811,7 +920,19 @@ export default function App() {
               <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '12px', minWidth: 0 }}>
                 <div style={{ margin: 0 }}>
                   <p style={{ fontSize: '8px', fontWeight: 'bold', textTransform: 'uppercase', letterSpacing: '0.1em', color: '#94a3b8', margin: 0 }}>Nama Lengkap</p>
-                  <p style={{ fontSize: '13px', fontWeight: '800', letterSpacing: '-0.02em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', textTransform: 'uppercase', color: '#0f172a', margin: 0 }}>{studentData.name || 'FULL NAME'}</p>
+                  <p style={{ 
+                    fontSize: studentData.name.length > 60 ? '9px' : studentData.name.length > 30 ? '11px' : '13px', 
+                    lineHeight: '1.2',
+                    fontWeight: '800', 
+                    letterSpacing: '-0.02em', 
+                    display: '-webkit-box',
+                    WebkitLineClamp: 3,
+                    WebkitBoxOrient: 'vertical',
+                    overflow: 'hidden',
+                    textTransform: 'uppercase', 
+                    color: '#0f172a', 
+                    margin: 0 
+                  }}>{studentData.name || 'FULL NAME'}</p>
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '8px' }}>
                   <div style={{ margin: 0 }}>
